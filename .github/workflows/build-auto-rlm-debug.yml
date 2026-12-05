@@ -40,20 +40,13 @@ jobs:
 
       - name: Configure local build properties
         shell: bash
-        env:
-          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
-          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
-          if [[ -z "$TELEGRAM_API_ID" || -z "$TELEGRAM_API_HASH" ]]; then
-            echo "Add TELEGRAM_API_ID and TELEGRAM_API_HASH as repository Actions secrets." >&2
-            exit 1
-          fi
           ANDROID_SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           cat > local.properties <<EOF
           sdk.dir=$ANDROID_SDK_ROOT
           rust.dir=$HOME/.rustup
-          telegram.api_id=$TELEGRAM_API_ID
-          telegram.api_hash=$TELEGRAM_API_HASH
+          app.id=org.soebb.telegramx.autorlm
+          app.name=Telegram X Auto RLM
           EOF
 
       - name: Build arm64 debug APK
