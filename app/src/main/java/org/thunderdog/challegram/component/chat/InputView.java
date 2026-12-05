@@ -47,6 +47,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.LinearLayout;
@@ -232,7 +233,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       @Override
-      public void afterTextChanged (Editable s) { }
+      public void afterTextChanged (Editable s) {
+        insertRlmForEnglishLineStart(s);
+      }
     });
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -889,6 +892,50 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       this.allowsAnyGravity = allows;
       setGravity(allows ? Gravity.TOP : Lang.gravity() | Gravity.TOP);
     }
+  }
+
+  private void insertRlmForEnglishLineStart (Editable editable) {
+    if (!Lang.rtl() || isSettingText || editable == null) {
+      return;
+    }
+
+    // Do not modify text while the keyboard is composing a word.
+    if (BaseInputConnection.getComposingSpanStart(editable) >= 0
+      || BaseInputConnection.getComposingSpanEnd(editable) >= 0) {
+      return;
+    }
+
+    int cursor = getSelectionStart();
+    if (cursor <= 0 || cursor != getSelectionEnd() || cursor > editable.length()) {
+      return;
+    }
+
+    int typedCodePoint = Character.codePointBefore(editable, cursor);
+    if (!isEnglishLetter(typedCodePoint)) {
+      return;
+    }
+
+    int lineStart = cursor - Character.charCount(typedCodePoint) - 1;
+    while (lineStart >= 0 && editable.charAt(lineStart) != '\\n' && editable.charAt(lineStart) != '\\r') {
+      lineStart--;
+    }
+
+    for (int i = lineStart + 1; i < cursor - Character.charCount(typedCodePoint); i++) {
+      char ch = editable.charAt(i);
+      if (ch == '\\u200F') {
+        return;
+      }
+      if (!Character.isWhitespace(ch) && ch != '\\u200E' && ch != '\\u2066'
+        && ch != '\\u2067' && ch != '\\u2068' && ch != '\\u2069') {
+        return;
+      }
+    }
+
+    editable.insert(cursor - Character.charCount(typedCodePoint), "\\u200F");
+  }
+
+  private static boolean isEnglishLetter (int codePoint) {
+    return (codePoint >= 'A' && codePoint <= 'Z') || (codePoint >= 'a' && codePoint <= 'z');
   }
 
   private void processTextChange (CharSequence s, boolean byUserAction) {
