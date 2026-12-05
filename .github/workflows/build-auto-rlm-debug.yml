@@ -1,0 +1,69 @@
+name: Build Telegram X Auto RLM Debug APK
+
+on:
+  push:
+    branches: [auto-rlm-prefix]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          export TERM=xterm
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          scripts/setup-sdk.sh --default-sdk-root
+
+      - name: Set up Rust
+        shell: bash
+        run: |
+          RUST_VERSION="$(scripts/read-property.sh version.properties version.rust)"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src --target aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          rustup default "$RUST_VERSION"
+
+      - name: Configure local build properties
+        shell: bash
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          if [[ -z "$TELEGRAM_API_ID" || -z "$TELEGRAM_API_HASH" ]]; then
+            echo "Add TELEGRAM_API_ID and TELEGRAM_API_HASH as repository Actions secrets." >&2
+            exit 1
+          fi
+          cat > local.properties <<EOF
+          sdk.dir=$ANDROID_SDK_ROOT
+          rust.dir=$HOME/.rustup
+          telegram.api_id=$TELEGRAM_API_ID
+          telegram.api_hash=$TELEGRAM_API_HASH
+          EOF
+
+      - name: Build arm64 debug APK
+        run: ./gradlew assembleLatestDebug -Pabi=arm64
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegram-x-auto-rlm-arm64-debug
+          path: app/build/outputs/apk/latest/debug/*.apk
+          if-no-files-found: error
