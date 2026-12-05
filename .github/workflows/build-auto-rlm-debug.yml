@@ -51,6 +51,7 @@ jobs:
             echo "Add TELEGRAM_API_ID and TELEGRAM_API_HASH as repository Actions secrets." >&2
             exit 1
           fi
+          ANDROID_SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           cat > local.properties <<EOF
           sdk.dir=$ANDROID_SDK_ROOT
           rust.dir=$HOME/.rustup
