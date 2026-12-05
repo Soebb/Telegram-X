@@ -49,6 +49,37 @@ jobs:
           app.name=Telegram X Auto RLM
           EOF
 
+      - name: Prepare Firebase config for standalone package
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("app/google-services.json")
+          data = json.loads(path.read_text())
+          package_name = "org.soebb.telegramx.autorlm"
+
+          clients = data.get("client", [])
+          if not any(
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name") == package_name
+              for c in clients
+          ):
+              source = next(
+                  c for c in clients
+                  if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "org.thunderdog.challegram"
+              )
+              standalone = json.loads(json.dumps(source))
+              standalone["client_info"]["android_client_info"]["package_name"] = package_name
+              for oauth in standalone.get("oauth_client", []):
+                  android_info = oauth.get("android_info")
+                  if android_info:
+                      android_info["package_name"] = package_name
+              clients.append(standalone)
+
+          path.write_text(json.dumps(data, indent=2) + "\\n")
+          PY
+
       - name: Build arm64 debug APK
         run: ./gradlew assembleLatestDebug -Pabi=arm64
 
