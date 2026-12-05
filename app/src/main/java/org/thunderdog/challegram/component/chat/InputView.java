@@ -942,10 +942,6 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     return (codePoint >= 'A' && codePoint <= 'Z') || (codePoint >= 'a' && codePoint <= 'z');
   }
 
-  private static boolean isEnglishLetter (int codePoint) {
-    return (codePoint >= 'A' && codePoint <= 'Z') || (codePoint >= 'a' && codePoint <= 'z');
-  }
-
   private void processTextChange (CharSequence s, boolean byUserAction) {
     String str = s.toString();
 
