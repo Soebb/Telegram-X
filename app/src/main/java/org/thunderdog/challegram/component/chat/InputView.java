@@ -911,7 +911,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
 
     int lineStart = cursor - 1;
-    while (lineStart >= 0 && editable.charAt(lineStart) != '\\n' && editable.charAt(lineStart) != '\\r') {
+    while (lineStart >= 0 && editable.charAt(lineStart) != '\n' && editable.charAt(lineStart) != '\r') {
       lineStart--;
     }
 
@@ -934,7 +934,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
 
     if (firstContent >= 0 && isEnglishLetter(firstCodePoint)) {
-      editable.insert(firstContent, "\\u200F");
+      editable.insert(firstContent, "\u200F");
     }
   }
 
