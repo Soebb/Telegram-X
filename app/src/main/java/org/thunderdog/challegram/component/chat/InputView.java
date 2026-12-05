@@ -910,28 +910,36 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       return;
     }
 
-    int typedCodePoint = Character.codePointBefore(editable, cursor);
-    if (!isEnglishLetter(typedCodePoint)) {
-      return;
-    }
-
-    int lineStart = cursor - Character.charCount(typedCodePoint) - 1;
+    int lineStart = cursor - 1;
     while (lineStart >= 0 && editable.charAt(lineStart) != '\\n' && editable.charAt(lineStart) != '\\r') {
       lineStart--;
     }
 
-    for (int i = lineStart + 1; i < cursor - Character.charCount(typedCodePoint); i++) {
-      char ch = editable.charAt(i);
-      if (ch == '\\u200F') {
+    int firstContent = -1;
+    int firstCodePoint = -1;
+    for (int i = lineStart + 1; i < cursor;) {
+      int codePoint = Character.codePointAt(editable, i);
+      int charCount = Character.charCount(codePoint);
+      if (codePoint == 0x200F) {
         return;
       }
-      if (!Character.isWhitespace(ch) && ch != '\\u200E' && ch != '\\u2066'
-        && ch != '\\u2067' && ch != '\\u2068' && ch != '\\u2069') {
-        return;
+      if (!Character.isWhitespace(codePoint) && codePoint != 0x200E
+        && codePoint != 0x2066 && codePoint != 0x2067
+        && codePoint != 0x2068 && codePoint != 0x2069) {
+        firstContent = i;
+        firstCodePoint = codePoint;
+        break;
       }
+      i += charCount;
     }
 
-    editable.insert(cursor - Character.charCount(typedCodePoint), "\\u200F");
+    if (firstContent >= 0 && isEnglishLetter(firstCodePoint)) {
+      editable.insert(firstContent, "\\u200F");
+    }
+  }
+
+  private static boolean isEnglishLetter (int codePoint) {
+    return (codePoint >= 'A' && codePoint <= 'Z') || (codePoint >= 'a' && codePoint <= 'z');
   }
 
   private static boolean isEnglishLetter (int codePoint) {
