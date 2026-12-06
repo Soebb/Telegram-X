@@ -1016,24 +1016,10 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   private static boolean hasRtlTextDirection (CharSequence text) {
-    // Match Unicode paragraph direction: the first strong character determines the base direction.
-    for (int i = 0; i < text.length();) {
-      int codePoint = Character.codePointAt(text, i);
-      i += Character.charCount(codePoint);
-
-      if (isDirectionalControl(codePoint)) {
-        continue;
-      }
-
-      byte directionality = Character.getDirectionality(codePoint);
-      if (isStrongRtl(directionality)) {
-        return true;
-      }
-      if (isStrongLtr(directionality)) {
-        return false;
-      }
-    }
-    return false;
+    // RLM is needed whenever the app's surrounding input context is RTL.
+    // Do not infer the context from the first strong character in the message:
+    // an English-first message in a Persian/Arabic interface still needs RLM.
+    return Lang.rtl();
   }
 
   private static boolean isStrongRtl (byte directionality) {
