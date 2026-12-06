@@ -1785,8 +1785,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
         i += Character.charCount(codePoint);
       }
 
-      if (firstLtrOffset >= 0 && hasRtlAfterLtr && !hasDirectionMark &&
-        !hasComposingSpanAt(editable, firstLtrOffset)) {
+      if (firstLtrOffset >= 0 && hasRtlAfterLtr && !hasDirectionMark) {
         insertPositions.add(firstLtrOffset);
       }
 
