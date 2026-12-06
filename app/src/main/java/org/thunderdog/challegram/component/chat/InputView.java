@@ -1724,11 +1724,6 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
     return new InputConnectionWrapper(connection, false) {
       @Override
-      public boolean setComposingText (CharSequence text, int newCursorPosition) {
-        return super.setComposingText(text, newCursorPosition);
-      }
-
-      @Override
       public boolean commitText (CharSequence text, int newCursorPosition) {
         boolean committed = super.commitText(text, newCursorPosition);
         normalizeDirectionMarks(getText());
@@ -1764,7 +1759,6 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       boolean hasDirectionMark = false;
-      int firstStrong = -1;
       for (int i = lineStart; i < lineEnd;) {
         int codePoint = Character.codePointAt(editable, i);
         byte directionality = Character.getDirectionality(codePoint);
@@ -1773,7 +1767,6 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
         } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT ||
           directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
           directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
-          firstStrong = i;
           if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT && !hasDirectionMark &&
             !hasComposingSpanAt(editable, i)) {
             insertPositions.add(i);
