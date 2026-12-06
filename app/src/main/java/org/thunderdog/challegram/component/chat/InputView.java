@@ -206,6 +206,10 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     this.paint.setTypeface(Fonts.getRobotoRegular());
     this.paint.setTextSize(Screen.sp(18f));
     setGravity(Lang.gravity() | Gravity.TOP);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+      // Keep the input paragraph direction independent of an English-first line.
+      setTextDirection(Lang.rtl() ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+    }
     setTypeface(Fonts.getRobotoRegular());
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
     final int verticalPadding = Screen.dp(12f);
