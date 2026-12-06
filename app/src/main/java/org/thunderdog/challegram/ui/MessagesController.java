@@ -390,7 +390,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   @Override
   public List<HapticMenuHelper.MenuItem> onCreateHapticMenu (View view) {
     TdApi.FormattedText currentText = null;
-    boolean canSendWithoutMarkdown = inputView != null && !Td.equalsTo(inputView.getOutputText(true), currentText = inputView.getOutputText(false), true);
+    boolean canSendWithoutMarkdown = inputView != null && !Td.equalsTo(inputView.getPreparedOutputText(true), currentText = inputView.getPreparedOutputText(false), true);
     List<HapticMenuHelper.MenuItem> items = tdlib.ui().fillDefaultHapticMenu(getChatId(), isEditingMessage(), canSendWithoutMarkdown, true);
     if (!canSendWithoutMarkdown && tdlib.shouldSendAsDice(currentText) && !isEditingMessage()) {
       if (items == null)
@@ -446,7 +446,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         pickDateOrProceed(Td.newSendOptions(), (sendOptions, disableMarkdown) -> send(sendOptions, false));
       }
     } else if (viewId == R.id.btn_sendToast) {
-      TdApi.FormattedText newText = inputView.getOutputText(true);
+      TdApi.FormattedText newText = inputView.getPreparedOutputText(true);
       CharSequence text = TD.toCharSequence(newText);
       showCallbackToast(text);
     } else if (viewId == R.id.btn_sendNoSound) {
@@ -2155,9 +2155,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
         return;
       }
 
-      final TdApi.FormattedText caption = inputView != null ? inputView.getOutputText(applyMarkdown) : null;
+      final TdApi.FormattedText caption = inputView != null ? inputView.getPreparedOutputText(applyMarkdown) : null;
       final TdApi.FormattedText typedText =
-        inputView != null ? inputView.getOutputText(false) : null;
+        inputView != null ? inputView.getPreparedOutputText(false) : null;
       final ArrayList<InlineResult<?>> selectedItems = attachedFiles.getCurrentItems();
 
       final ArrayList<MediaBottomFilesController.MusicEntry> musicEntries = new ArrayList<>();
@@ -4185,7 +4185,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (isEditingMessage()) {
         // TODO save local draft
       } else if (inputView != null && inputView.textChangedSinceChatOpened() && isFocused()) {
-        final TdApi.FormattedText outputText = inputView.getOutputText(false);
+        final TdApi.FormattedText outputText = inputView.getPreparedOutputText(false);
         final @Nullable ReplyInfo replyTo = getCurrentReplyId();
         final long date = tdlib.currentTime(TimeUnit.SECONDS);
         final TdApi.DraftMessageContentText draftText = new TdApi.DraftMessageContentText(
@@ -6706,7 +6706,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
     if (inputView != null) {
-      imageGalleryFile.setCaption(inputView.getOutputText(false));
+      imageGalleryFile.setCaption(inputView.getPreparedOutputText(false));
     }
 
     final MediaStack stack = new MediaStack(context, tdlib);
@@ -7038,7 +7038,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   public boolean hasEditedChanges () {
     if (isEditingMessage()) {
-      TdApi.FormattedText newText = inputView != null ? inputView.getOutputText(true) : null;
+      TdApi.FormattedText newText = inputView != null ? inputView.getPreparedOutputText(true) : null;
       TdApi.LinkPreviewOptions newOptions = inputView != null ? editContext.takeOutputLinkPreviewOptions(false) : null;
 
       //noinspection SwitchIntDef
@@ -7407,7 +7407,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
 
-    TdApi.FormattedText newText = inputView.getOutputText(applyMarkdown);
+    TdApi.FormattedText newText = inputView.getPreparedOutputText(applyMarkdown);
     TdApi.LinkPreviewOptions newOptions = editContext.takeOutputLinkPreviewOptions(true);
     boolean newShowCaptionAboveMedia = editContext.takeOutputShowCaptionAboveMedia();
 
@@ -9951,7 +9951,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   public void sendText (boolean applyMarkdown, TdApi.MessageSendOptions sendOptions) {
     if (inputView != null) {
-      sendText(inputView.getOutputText(applyMarkdown), true, applyMarkdown, true, true, sendOptions);
+      sendText(inputView.getPreparedOutputText(applyMarkdown), true, applyMarkdown, true, true, sendOptions);
     }
   }
 
@@ -10112,7 +10112,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
           setFilesToAttach(left, false);
         }
       }
-      String text = inputView.getOutputText(false).text;
+      String text = inputView.getPreparedOutputText(false).text;
       if (sentText == null || StringUtils.equalsOrBothEmpty(sentText.text, text)) {
         inputView.setInput("", false, true);
       }
