@@ -77,15 +77,66 @@ jobs:
                       android_info["package_name"] = package_name
               clients.append(standalone)
 
-          path.write_text(json.dumps(data, indent=2) + "\n")
+          path.write_text(json.dumps(data, indent=2) + "\\n")
           PY
 
-      - name: Build arm64 debug APK
-        run: ./gradlew assembleLatestDebug -Pabi=arm64
+      - name: Build Marshmallow arm64 debug APK
+        run: ./gradlew assembleMarshmallowDebug -Pabi=arm64
+
+      - name: Verify APK compatibility and identity
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="$(find app/build/outputs/apk/marshmallow/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::Marshmallow debug APK was not generated"
+            exit 1
+          fi
+
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Android aapt tool was not found"
+            exit 1
+          fi
+
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep "^package:"
+
+          MIN_SDK="$(printf '%s\\n' "$BADGING" | sed -n "s/.*sdkVersion:'\\([0-9][0-9]*\\)'.*/\\1/p" | head -n 1)"
+          if [ -z "$MIN_SDK" ]; then
+            echo "::error::Could not read minSdkVersion from APK manifest"
+            exit 1
+          fi
+          echo "Detected minSdkVersion: $MIN_SDK"
+          if [ "$MIN_SDK" -gt 31 ]; then
+            echo "::error::APK requires Android API $MIN_SDK; Android 12 is API 31"
+            exit 1
+          fi
+
+          APP_ID="$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          if [ "$APP_ID" != "org.soebb.telegramx.autorlm" ]; then
+            echo "::error::Unexpected applicationId: $APP_ID"
+            exit 1
+          fi
+
+          if ! unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'; then
+            echo "::error::APK does not contain arm64-v8a native libraries"
+            exit 1
+          fi
+          OTHER_ABIS="$(unzip -Z1 "$APK" | sed -n 's#^lib/\\([^/]*\\)/.*#\\1#p' | sort -u | grep -v '^arm64-v8a$' || true)"
+          if [ -n "$OTHER_ABIS" ]; then
+            echo "::error::Unexpected native ABIs found: $OTHER_ABIS"
+            exit 1
+          fi
+
+          echo "Verified APK: $APK"
+          echo "Application ID: $APP_ID"
+          echo "Minimum Android API: $MIN_SDK (Android 12 compatible)"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: telegram-x-auto-rlm-arm64-debug
-          path: app/build/outputs/apk/latest/debug/*.apk
+          path: app/build/outputs/apk/marshmallow/debug/*.apk
           if-no-files-found: error
