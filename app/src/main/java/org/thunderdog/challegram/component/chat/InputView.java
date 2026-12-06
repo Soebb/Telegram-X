@@ -953,8 +953,8 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       while (lineStart < editable.length()) {
         int lineEnd = lineStart;
         while (lineEnd < editable.length()
-          && editable.charAt(lineEnd) != '\\n'
-          && editable.charAt(lineEnd) != '\\r') {
+          && editable.charAt(lineEnd) != '\n'
+          && editable.charAt(lineEnd) != '\r') {
           lineEnd++;
         }
 
@@ -988,7 +988,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
         if (firstNonWhitespace >= 0 && !hasDirectionMarkBeforeStrong
           && isEnglishLetter(firstStrongCodePoint)) {
-          editable.insert(firstNonWhitespace, "\\u200F");
+          editable.insert(firstNonWhitespace, "\u200F");
           changed = true;
           lineEnd++;
         }
@@ -998,9 +998,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
         }
 
         int nextLineStart = lineEnd + 1;
-        if (editable.charAt(lineEnd) == '\\r'
+        if (editable.charAt(lineEnd) == '\r'
           && nextLineStart < editable.length()
-          && editable.charAt(nextLineStart) == '\\n') {
+          && editable.charAt(nextLineStart) == '\n') {
           nextLineStart++;
         }
         lineStart = nextLineStart;
