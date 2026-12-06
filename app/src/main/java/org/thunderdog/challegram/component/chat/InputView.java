@@ -50,6 +50,8 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
+import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodSubtype;
 import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
@@ -1740,12 +1742,43 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   /**
-   * Adds an RLM before the first strong LTR character on each line. This mirrors
-   * manually pasting U+200F before an English-first line, without changing the
-   * paragraph direction or touching text while the IME is composing that line.
+   * Checks whether the active keyboard subtype is Persian or Arabic.
+   * Automatic direction-mark insertion is intentionally disabled for other
+   * keyboard languages to avoid changing mixed-direction text for LTR users.
+   */
+  private boolean isRtlKeyboardActive () {
+    InputMethodManager inputMethodManager =
+      (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (inputMethodManager == null) {
+      return false;
+    }
+
+    InputMethodSubtype subtype = inputMethodManager.getCurrentInputMethodSubtype();
+    if (subtype == null) {
+      return false;
+    }
+
+    final String languageTag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ?
+      subtype.getLanguageTag() : subtype.getLocale();
+    if (TextUtils.isEmpty(languageTag)) {
+      return false;
+    }
+
+    int separator = languageTag.indexOf('-');
+    if (separator < 0) {
+      separator = languageTag.indexOf('_');
+    }
+    final String language = separator >= 0 ? languageTag.substring(0, separator) : languageTag;
+    return "fa".equalsIgnoreCase(language) || "ar".equalsIgnoreCase(language);
+  }
+
+  /**
+   * Adds an RLM before the first strong LTR character on each line only while
+   * the active keyboard language is Persian or Arabic.
    */
   private void normalizeDirectionMarks (@Nullable Editable editable) {
-    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0) {
+    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0 ||
+      !isRtlKeyboardActive()) {
       return;
     }
 
