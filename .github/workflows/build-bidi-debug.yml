@@ -108,7 +108,7 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep "^package:"
 
-          MIN_SDK="$(printf '%s\\n' "$BADGING" | sed -n "s/.*sdkVersion:'\\([0-9][0-9]*\\)'.*/\\1/p" | head -n 1)"
+          MIN_SDK="$(printf '%s\n' "$BADGING" | sed -n "s/.*sdkVersion:'\([0-9][0-9]*\)'.*/\1/p" | head -n 1)"
           if [ -z "$MIN_SDK" ]; then
             echo "::error::Could not read minSdkVersion from APK manifest"
             exit 1
@@ -119,7 +119,7 @@ jobs:
             exit 1
           fi
 
-          APP_ID="$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          APP_ID="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
           if [ "$APP_ID" != "org.soebb.telegramx.bidi" ]; then
             echo "::error::Unexpected applicationId: $APP_ID"
             exit 1
@@ -129,7 +129,7 @@ jobs:
             echo "::error::APK does not contain arm64-v8a native libraries"
             exit 1
           fi
-          OTHER_ABIS="$(unzip -Z1 "$APK" | sed -n 's#^lib/\\([^/]*\\)/.*#\\1#p' | sort -u | grep -v '^arm64-v8a$' || true)"
+          OTHER_ABIS="$(unzip -Z1 "$APK" | sed -n 's#^lib/\([^/]*\)/.*#\1#p' | sort -u | grep -v '^arm64-v8a$' || true)"
           if [ -n "$OTHER_ABIS" ]; then
             echo "::error::Unexpected native ABIs found: $OTHER_ABIS"
             exit 1
