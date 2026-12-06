@@ -49,6 +49,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputConnectionWrapper;
 import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
@@ -187,6 +188,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   private SelectionChangeListener selectionChangeListener;
+  private boolean isNormalizingDirectionMarks;
   private boolean actionModeVisibility = true;
   private ActionMode currentActionMode;
   private boolean hasSelection;
@@ -206,10 +208,6 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     this.paint.setTypeface(Fonts.getRobotoRegular());
     this.paint.setTextSize(Screen.sp(18f));
     setGravity(Lang.gravity() | Gravity.TOP);
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-      // Keep the input paragraph direction independent of an English-first line.
-      setTextDirection(Lang.rtl() ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
-    }
     setTypeface(Fonts.getRobotoRegular());
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
     final int verticalPadding = Screen.dp(12f);
@@ -236,7 +234,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       @Override
-      public void afterTextChanged (Editable s) { }
+      public void afterTextChanged (Editable s) {
+        normalizeDirectionMarks(s);
+      }
     });
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1585,7 +1585,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   protected InputConnection createInputConnection (EditorInfo editorInfo) {
     InputConnection ic = super.createInputConnection(editorInfo);
     if (isCaptionEditing()) {
-      return ic;
+      return wrapDirectionMarkInputConnection(ic);
     }
     String[] mimeTypes = new String[] {
       "image/webp",
@@ -1715,7 +1715,108 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
         return true;  // return true if succeeded
       };
-    return InputWrapperWrapper.createWrapper(ic, editorInfo, callback);
+    return wrapDirectionMarkInputConnection(InputWrapperWrapper.createWrapper(ic, editorInfo, callback));
+  }
+
+  private @Nullable InputConnection wrapDirectionMarkInputConnection (@Nullable InputConnection connection) {
+    if (connection == null) {
+      return null;
+    }
+    return new InputConnectionWrapper(connection, false) {
+      @Override
+      public boolean setComposingText (CharSequence text, int newCursorPosition) {
+        return super.setComposingText(text, newCursorPosition);
+      }
+
+      @Override
+      public boolean commitText (CharSequence text, int newCursorPosition) {
+        boolean committed = super.commitText(text, newCursorPosition);
+        normalizeDirectionMarks(getText());
+        return committed;
+      }
+
+      @Override
+      public boolean finishComposingText () {
+        boolean finished = super.finishComposingText();
+        normalizeDirectionMarks(getText());
+        return finished;
+      }
+    };
+  }
+
+  /**
+   * Adds an RLM before the first strong LTR character on each line. This mirrors
+   * manually pasting U+200F before an English-first line, without changing the
+   * paragraph direction or touching text while the IME is composing that line.
+   */
+  private void normalizeDirectionMarks (@Nullable Editable editable) {
+    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0) {
+      return;
+    }
+
+    final int length = editable.length();
+    final ArrayList<Integer> insertPositions = new ArrayList<>();
+    int lineStart = 0;
+    while (lineStart < length) {
+      int lineEnd = lineStart;
+      while (lineEnd < length && editable.charAt(lineEnd) != '\\n' && editable.charAt(lineEnd) != '\\r') {
+        lineEnd++;
+      }
+
+      boolean hasDirectionMark = false;
+      int firstStrong = -1;
+      for (int i = lineStart; i < lineEnd;) {
+        int codePoint = Character.codePointAt(editable, i);
+        byte directionality = Character.getDirectionality(codePoint);
+        if (codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C) {
+          hasDirectionMark = true;
+        } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT ||
+          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+          firstStrong = i;
+          if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT && !hasDirectionMark &&
+            !hasComposingSpanAt(editable, i)) {
+            insertPositions.add(i);
+          }
+          break;
+        }
+        i += Character.charCount(codePoint);
+      }
+
+      lineStart = lineEnd + 1;
+      if (lineEnd < length && editable.charAt(lineEnd) == '\\r' && lineStart < length && editable.charAt(lineStart) == '\\n') {
+        lineStart++;
+      }
+    }
+
+    if (insertPositions.isEmpty()) {
+      return;
+    }
+
+    isNormalizingDirectionMarks = true;
+    try {
+      for (int i = insertPositions.size() - 1; i >= 0; i--) {
+        editable.insert(insertPositions.get(i), "\\u200F");
+      }
+    } finally {
+      isNormalizingDirectionMarks = false;
+    }
+  }
+
+  private boolean hasComposingSpanAt (Spanned text, int offset) {
+    Object[] spans = text.getSpans(0, text.length(), Object.class);
+    if (spans != null) {
+      for (Object span : spans) {
+        if (isComposingSpan(text, span)) {
+          int start = text.getSpanStart(span);
+          int end = text.getSpanEnd(span);
+          if (start >= 0 && start <= offset && offset < end) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   // Send by enter
