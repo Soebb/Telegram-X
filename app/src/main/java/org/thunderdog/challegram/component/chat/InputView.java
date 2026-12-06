@@ -929,7 +929,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
   private void normalizeRlmIfReady () {
     Editable editable = getText();
-    if (isSettingText || editable == null || hasComposingSpans(editable)) {
+    if (isSettingText || editable == null) {
       return;
     }
     normalizeRlmForEnglishLines(editable);
@@ -942,9 +942,15 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
   private void normalizeRlmForEnglishLines (Editable editable) {
     if (editable == null || editable.length() == 0 || isSettingText || isApplyingRlm
-      || hasComposingSpans(editable) || !hasRtlTextDirection(editable)) {
+      || !hasRtlTextDirection(editable)) {
       return;
     }
+
+    // Do not block the entire input because the IME is composing one word.
+    // Only defer insertion when the insertion point itself belongs to that word.
+    final int composingStart = BaseInputConnection.getComposingSpanStart(editable);
+    final int composingEnd = BaseInputConnection.getComposingSpanEnd(editable);
+    final boolean hasComposingRange = composingStart >= 0 && composingEnd >= composingStart;
 
     boolean changed = false;
     isApplyingRlm = true;
@@ -986,8 +992,12 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
           i += charCount;
         }
 
+        final boolean insertionInsideComposingRange = hasComposingRange
+          && firstNonWhitespace >= composingStart
+          && firstNonWhitespace < composingEnd;
+
         if (firstNonWhitespace >= 0 && !hasDirectionMarkBeforeStrong
-          && isEnglishLetter(firstStrongCodePoint)) {
+          && isEnglishLetter(firstStrongCodePoint) && !insertionInsideComposingRange) {
           editable.insert(firstNonWhitespace, "\u200F");
           changed = true;
           lineEnd++;
