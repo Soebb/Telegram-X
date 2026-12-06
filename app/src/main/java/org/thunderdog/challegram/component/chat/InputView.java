@@ -50,6 +50,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputConnectionWrapper;
 import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
@@ -229,12 +230,21 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
       @Override
       public void onTextChanged (CharSequence s, int start, int before, int count) {
-        processTextChange(s, !isSettingText || settingByUserAction);
+        if (!isApplyingRlm) {
+          processTextChange(s, !isSettingText || settingByUserAction);
+        }
       }
 
       @Override
       public void afterTextChanged (Editable s) {
-        insertRlmForEnglishLineStart(s);
+        if (isSettingText || isApplyingRlm || s == null) {
+          return;
+        }
+        if (hasComposingSpans(s)) {
+          scheduleRlmNormalization(120L);
+        } else {
+          normalizeRlmForEnglishLines(s);
+        }
       }
     });
 
@@ -894,48 +904,171 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
   }
 
-  private void insertRlmForEnglishLineStart (Editable editable) {
-    if (!Lang.rtl() || isSettingText || editable == null) {
-      return;
+  @Override
+  protected InputConnection createInputConnection (EditorInfo editorInfo) {
+    InputConnection target = super.createInputConnection(editorInfo);
+    if (target == null) {
+      return null;
     }
-
-    // Do not modify text while the keyboard is composing a word.
-    if (BaseInputConnection.getComposingSpanStart(editable) >= 0
-      || BaseInputConnection.getComposingSpanEnd(editable) >= 0) {
-      return;
-    }
-
-    int cursor = getSelectionStart();
-    if (cursor <= 0 || cursor != getSelectionEnd() || cursor > editable.length()) {
-      return;
-    }
-
-    int lineStart = cursor - 1;
-    while (lineStart >= 0 && editable.charAt(lineStart) != '\n' && editable.charAt(lineStart) != '\r') {
-      lineStart--;
-    }
-
-    int firstContent = -1;
-    int firstCodePoint = -1;
-    for (int i = lineStart + 1; i < cursor;) {
-      int codePoint = Character.codePointAt(editable, i);
-      int charCount = Character.charCount(codePoint);
-      if (codePoint == 0x200F) {
-        return;
+    return new InputConnectionWrapper(target, false) {
+      @Override
+      public boolean commitText (CharSequence text, int newCursorPosition) {
+        boolean result = super.commitText(text, newCursorPosition);
+        scheduleRlmNormalization(60L);
+        return result;
       }
-      if (!Character.isWhitespace(codePoint) && codePoint != 0x200E
-        && codePoint != 0x2066 && codePoint != 0x2067
-        && codePoint != 0x2068 && codePoint != 0x2069) {
-        firstContent = i;
-        firstCodePoint = codePoint;
-        break;
+
+      @Override
+      public boolean finishComposingText () {
+        boolean result = super.finishComposingText();
+        scheduleRlmNormalization(0L);
+        return result;
       }
-      i += charCount;
+    };
+  }
+
+  private void scheduleRlmNormalization (long delayMs) {
+    removeCallbacks(rlmNormalizationRunnable);
+    postDelayed(rlmNormalizationRunnable, delayMs);
+  }
+
+  private void normalizeRlmIfReady () {
+    Editable editable = getText();
+    if (isSettingText || editable == null || hasComposingSpans(editable)) {
+      return;
+    }
+    normalizeRlmForEnglishLines(editable);
+  }
+
+  private static boolean hasComposingSpans (Editable editable) {
+    return BaseInputConnection.getComposingSpanStart(editable) >= 0
+      || BaseInputConnection.getComposingSpanEnd(editable) >= 0;
+  }
+
+  private void normalizeRlmForEnglishLines (Editable editable) {
+    if (editable == null || editable.length() == 0 || isSettingText || isApplyingRlm
+      || hasComposingSpans(editable) || !hasRtlTextDirection(editable)) {
+      return;
     }
 
-    if (firstContent >= 0 && isEnglishLetter(firstCodePoint)) {
-      editable.insert(firstContent, "\u200F");
+    boolean changed = false;
+    isApplyingRlm = true;
+    try {
+      int lineStart = 0;
+      final int textLength = editable.length();
+      while (lineStart < textLength) {
+        int lineEnd = lineStart;
+        while (lineEnd < editable.length()
+          && editable.charAt(lineEnd) != '\\n'
+          && editable.charAt(lineEnd) != '\\r') {
+          lineEnd++;
+        }
+
+        int firstNonWhitespace = -1;
+        int firstStrongCodePoint = -1;
+        boolean hasDirectionMarkBeforeStrong = false;
+
+        for (int i = lineStart; i < lineEnd;) {
+          int codePoint = Character.codePointAt(editable, i);
+          int charCount = Character.charCount(codePoint);
+
+          if (isDirectionalControl(codePoint)) {
+            if (codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C) {
+              hasDirectionMarkBeforeStrong = true;
+            }
+            i += charCount;
+            continue;
+          }
+
+          if (firstNonWhitespace == -1 && !Character.isWhitespace(codePoint)) {
+            firstNonWhitespace = i;
+          }
+
+          byte directionality = Character.getDirectionality(codePoint);
+          if (isStrongRtl(directionality) || isStrongLtr(directionality)) {
+            firstStrongCodePoint = codePoint;
+            break;
+          }
+          i += charCount;
+        }
+
+        if (firstNonWhitespace >= 0 && !hasDirectionMarkBeforeStrong
+          && isEnglishLetter(firstStrongCodePoint)) {
+          editable.insert(firstNonWhitespace, "\\u200F");
+          changed = true;
+          lineEnd++;
+        }
+
+        if (lineEnd >= editable.length()) {
+          break;
+        }
+
+        int nextLineStart = lineEnd + 1;
+        if (editable.charAt(lineEnd) == '\\r'
+          && nextLineStart < editable.length()
+          && editable.charAt(nextLineStart) == '\\n') {
+          nextLineStart++;
+        }
+        lineStart = nextLineStart;
+      }
+    } finally {
+      isApplyingRlm = false;
     }
+
+    if (changed) {
+      // The internal edits above are reported once, after all affected lines are normalized.
+      processTextChange(editable, false);
+    }
+  }
+
+  private static boolean hasRtlTextDirection (CharSequence text) {
+    int rtlCount = 0;
+    int ltrCount = 0;
+    int firstStrongDirection = -1;
+
+    for (int i = 0; i < text.length();) {
+      int codePoint = Character.codePointAt(text, i);
+      i += Character.charCount(codePoint);
+
+      if (isDirectionalControl(codePoint)) {
+        continue;
+      }
+
+      byte directionality = Character.getDirectionality(codePoint);
+      if (isStrongRtl(directionality)) {
+        rtlCount++;
+        if (firstStrongDirection == -1) {
+          firstStrongDirection = directionality;
+        }
+      } else if (isStrongLtr(directionality)) {
+        ltrCount++;
+        if (firstStrongDirection == -1) {
+          firstStrongDirection = directionality;
+        }
+      }
+    }
+
+    if (rtlCount != ltrCount) {
+      return rtlCount > ltrCount;
+    }
+    return isStrongRtl((byte) firstStrongDirection);
+  }
+
+  private static boolean isStrongRtl (byte directionality) {
+    return directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+      || directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC;
+  }
+
+  private static boolean isStrongLtr (byte directionality) {
+    return directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT;
+  }
+
+  private static boolean isDirectionalControl (int codePoint) {
+    return codePoint == 0x061C
+      || codePoint == 0x200E
+      || codePoint == 0x200F
+      || (codePoint >= 0x202A && codePoint <= 0x202E)
+      || (codePoint >= 0x2066 && codePoint <= 0x2069);
   }
 
   private static boolean isEnglishLetter (int codePoint) {
@@ -1382,6 +1515,8 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   // Suffix stuff
 
   private boolean isSettingText, settingByUserAction;
+  private boolean isApplyingRlm;
+  private final Runnable rlmNormalizationRunnable = this::normalizeRlmIfReady;
 
   public void setInput (CharSequence text, boolean moveCursor, boolean byUserAction) {
     this.isSettingText = true;
@@ -1397,6 +1532,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       setSelection(text != null ? text.length() : 0);
     }
     this.isSettingText = false;
+    scheduleRlmNormalization(0L);
   }
 
   private void restoreSpans (Spanned text) {
@@ -1425,6 +1561,21 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   public String getInput () {
     String input = getText().toString();
     return suffix.length() == 0 || prefix.length() == 0 ? input : input.endsWith(suffix) ? input.substring(0, input.lastIndexOf(suffix)) : input;
+  }
+
+  public TdApi.FormattedText getPreparedOutputText (boolean applyMarkdown) {
+    prepareTextForSending();
+    return getOutputText(applyMarkdown);
+  }
+
+  public void prepareTextForSending () {
+    Editable editable = getText();
+    if (editable == null) {
+      return;
+    }
+    removeCallbacks(rlmNormalizationRunnable);
+    BaseInputConnection.removeComposingSpans(editable);
+    normalizeRlmForEnglishLines(editable);
   }
 
   private void checkPrefix (String text) {
