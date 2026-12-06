@@ -1,3 +1,4 @@
+# Automatic RLM normalization is built into the standalone debug APK.
 name: Build Telegram X Auto RLM Debug APK
 
 on:
