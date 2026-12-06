@@ -1750,26 +1750,31 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     InputMethodManager inputMethodManager =
       (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     if (inputMethodManager == null) {
+      android.util.Log.d("AutoRLM", "IME manager unavailable; rtlKeyboard=false");
       return false;
     }
 
     InputMethodSubtype subtype = inputMethodManager.getCurrentInputMethodSubtype();
     if (subtype == null) {
+      android.util.Log.d("AutoRLM", "subtype=null; rtlKeyboard=false");
       return false;
     }
 
     final String languageTag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ?
       subtype.getLanguageTag() : subtype.getLocale();
-    if (TextUtils.isEmpty(languageTag)) {
-      return false;
-    }
+    final String locale = subtype.getLocale();
+    final String language = TextUtils.isEmpty(languageTag) ? "" : languageTag
+      .replace('_', '-').split("-", 2)[0];
+    final boolean isRtl = "fa".equalsIgnoreCase(language) || "ar".equalsIgnoreCase(language);
 
-    int separator = languageTag.indexOf('-');
-    if (separator < 0) {
-      separator = languageTag.indexOf('_');
-    }
-    final String language = separator >= 0 ? languageTag.substring(0, separator) : languageTag;
-    return "fa".equalsIgnoreCase(language) || "ar".equalsIgnoreCase(language);
+    android.util.Log.d("AutoRLM",
+      "subtype locale=" + locale +
+        ", languageTag=" + languageTag +
+        ", mode=" + subtype.getMode() +
+        ", extra=" + subtype.getExtraValue() +
+        ", parsedLanguage=" + language +
+        ", rtlKeyboard=" + isRtl);
+    return isRtl;
   }
 
   /**
@@ -1777,8 +1782,12 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
    * the active keyboard language is Persian or Arabic.
    */
   private void normalizeDirectionMarks (@Nullable Editable editable) {
-    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0 ||
-      !isRtlKeyboardActive()) {
+    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0) {
+      android.util.Log.d("AutoRLM", "normalize skipped: editable unavailable, empty, or already normalizing");
+      return;
+    }
+    if (!isRtlKeyboardActive()) {
+      android.util.Log.d("AutoRLM", "normalize skipped: keyboard subtype is not Persian/Arabic");
       return;
     }
 
@@ -1829,9 +1838,11 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
 
     if (insertPositions.isEmpty()) {
+      android.util.Log.d("AutoRLM", "decision: no RLM inserted (no matching LTR-then-RTL line)");
       return;
     }
 
+    android.util.Log.d("AutoRLM", "decision: inserting RLM; count=" + insertPositions.size());
     isNormalizingDirectionMarks = true;
     try {
       for (int i = insertPositions.size() - 1; i >= 0; i--) {
