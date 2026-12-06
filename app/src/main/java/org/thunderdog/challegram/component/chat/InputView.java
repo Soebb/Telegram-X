@@ -1016,10 +1016,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   private static boolean hasRtlTextDirection (CharSequence text) {
-    int rtlCount = 0;
-    int ltrCount = 0;
-    int firstStrongDirection = -1;
-
+    // Match Unicode paragraph direction: the first strong character determines the base direction.
     for (int i = 0; i < text.length();) {
       int codePoint = Character.codePointAt(text, i);
       i += Character.charCount(codePoint);
@@ -1030,22 +1027,13 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
       byte directionality = Character.getDirectionality(codePoint);
       if (isStrongRtl(directionality)) {
-        rtlCount++;
-        if (firstStrongDirection == -1) {
-          firstStrongDirection = directionality;
-        }
-      } else if (isStrongLtr(directionality)) {
-        ltrCount++;
-        if (firstStrongDirection == -1) {
-          firstStrongDirection = directionality;
-        }
+        return true;
+      }
+      if (isStrongLtr(directionality)) {
+        return false;
       }
     }
-
-    if (rtlCount != ltrCount) {
-      return rtlCount > ltrCount;
-    }
-    return isStrongRtl((byte) firstStrongDirection);
+    return false;
   }
 
   private static boolean isStrongRtl (byte directionality) {
