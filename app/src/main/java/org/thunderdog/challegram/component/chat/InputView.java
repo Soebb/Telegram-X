@@ -904,12 +904,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     }
   }
 
-  @Override
-  protected InputConnection createInputConnection (EditorInfo editorInfo) {
-    InputConnection target = super.createInputConnection(editorInfo);
-    if (target == null) {
-      return null;
-    }
+  private InputConnection wrapRlmNormalizationConnection (InputConnection target) {
     return new InputConnectionWrapper(target, false) {
       @Override
       public boolean commitText (CharSequence text, int newCursorPosition) {
@@ -1781,6 +1776,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   @Override
   protected InputConnection createInputConnection (EditorInfo editorInfo) {
     InputConnection ic = super.createInputConnection(editorInfo);
+    if (ic != null) {
+      ic = wrapRlmNormalizationConnection(ic);
+    }
     if (isCaptionEditing()) {
       return ic;
     }
