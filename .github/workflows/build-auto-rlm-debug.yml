@@ -6,6 +6,10 @@ on:
     branches: [auto-rlm-prefix]
   workflow_dispatch:
 
+concurrency:
+  group: telegram-x-auto-rlm-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
