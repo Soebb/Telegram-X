@@ -955,8 +955,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     isApplyingRlm = true;
     try {
       int lineStart = 0;
-      final int textLength = editable.length();
-      while (lineStart < textLength) {
+      while (lineStart < editable.length()) {
         int lineEnd = lineStart;
         while (lineEnd < editable.length()
           && editable.charAt(lineEnd) != '\\n'
