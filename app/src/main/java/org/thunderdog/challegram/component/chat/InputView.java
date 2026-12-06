@@ -1759,21 +1759,35 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       boolean hasDirectionMark = false;
+      int firstLtrOffset = -1;
+      boolean hasRtlAfterLtr = false;
       for (int i = lineStart; i < lineEnd;) {
         int codePoint = Character.codePointAt(editable, i);
         byte directionality = Character.getDirectionality(codePoint);
         if (codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C) {
-          hasDirectionMark = true;
-        } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT ||
-          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
-          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
-          if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT && !hasDirectionMark &&
-            !hasComposingSpanAt(editable, i)) {
-            insertPositions.add(i);
+          if (firstLtrOffset < 0) {
+            hasDirectionMark = true;
           }
-          break;
+        } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+          if (firstLtrOffset < 0) {
+            firstLtrOffset = i;
+          }
+        } else if (directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+          if (firstLtrOffset >= 0) {
+            hasRtlAfterLtr = true;
+            break;
+          } else {
+            // The line already starts with RTL text; no prefix is needed.
+            break;
+          }
         }
         i += Character.charCount(codePoint);
+      }
+
+      if (firstLtrOffset >= 0 && hasRtlAfterLtr && !hasDirectionMark &&
+        !hasComposingSpanAt(editable, firstLtrOffset)) {
+        insertPositions.add(firstLtrOffset);
       }
 
       lineStart = lineEnd + 1;
