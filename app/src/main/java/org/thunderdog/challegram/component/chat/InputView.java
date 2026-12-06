@@ -1754,7 +1754,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     int lineStart = 0;
     while (lineStart < length) {
       int lineEnd = lineStart;
-      while (lineEnd < length && editable.charAt(lineEnd) != '\\n' && editable.charAt(lineEnd) != '\\r') {
+      while (lineEnd < length && editable.charAt(lineEnd) != '\n' && editable.charAt(lineEnd) != '\r') {
         lineEnd++;
       }
 
@@ -1777,7 +1777,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       lineStart = lineEnd + 1;
-      if (lineEnd < length && editable.charAt(lineEnd) == '\\r' && lineStart < length && editable.charAt(lineStart) == '\\n') {
+      if (lineEnd < length && editable.charAt(lineEnd) == '\r' && lineStart < length && editable.charAt(lineStart) == '\n') {
         lineStart++;
       }
     }
@@ -1789,7 +1789,7 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     isNormalizingDirectionMarks = true;
     try {
       for (int i = insertPositions.size() - 1; i >= 0; i--) {
-        editable.insert(insertPositions.get(i), "\\u200F");
+        editable.insert(insertPositions.get(i), "\u200F");
       }
     } finally {
       isNormalizingDirectionMarks = false;
