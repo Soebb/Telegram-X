@@ -131,6 +131,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import me.vkryl.android.AnimatorUtils;
@@ -1746,45 +1747,47 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   /**
-   * Checks whether the active keyboard subtype is Persian or Arabic.
-   * Automatic direction-mark insertion is intentionally disabled for other
-   * keyboard languages to avoid changing mixed-direction text for LTR users.
+   * Checks whether the active keyboard subtype uses a right-to-left language or script.
    */
   private boolean isRtlKeyboardActive () {
     InputMethodManager inputMethodManager =
       (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     if (inputMethodManager == null) {
-      android.util.Log.d("AutoRLM", "IME manager unavailable; rtlKeyboard=false");
       return false;
     }
 
     InputMethodSubtype subtype = inputMethodManager.getCurrentInputMethodSubtype();
     if (subtype == null) {
-      android.util.Log.d("AutoRLM", "subtype=null; rtlKeyboard=false");
       return false;
     }
 
     final String languageTag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ?
       subtype.getLanguageTag() : subtype.getLocale();
-    final String locale = subtype.getLocale();
-    final String language = TextUtils.isEmpty(languageTag) ? "" : languageTag
-      .replace('_', '-').split("-", 2)[0];
-    final boolean isRtl = "fa".equalsIgnoreCase(language) || "ar".equalsIgnoreCase(language);
+    if (TextUtils.isEmpty(languageTag)) {
+      return false;
+    }
 
-    android.util.Log.d("AutoRLM",
-      "subtype locale=" + locale +
-        ", languageTag=" + languageTag +
-        ", mode=" + subtype.getMode() +
-        ", extra=" + subtype.getExtraValue() +
-        ", parsedLanguage=" + language +
-        ", rtlKeyboard=" + isRtl);
-    return isRtl;
+    final Locale locale;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      locale = Locale.forLanguageTag(languageTag.replace('_', '-'));
+    } else {
+      String language = languageTag.replace('_', '-').split("-", 2)[0];
+      locale = new Locale(language);
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+      return TextUtils.getLayoutDirectionFromLocale(locale) == View.LAYOUT_DIRECTION_RTL;
+    }
+
+    // Fallback for API 16, where TextUtils.getLayoutDirectionFromLocale is unavailable.
+    final String language = locale.getLanguage();
+    return "ar".equals(language) || "ckb".equals(language) || "dv".equals(language) ||
+      "fa".equals(language) || "he".equals(language) || "iw".equals(language) ||
+      "ku".equals(language) || "ps".equals(language) || "prs".equals(language) ||
+      "sd".equals(language) || "ug".equals(language) || "ur".equals(language) ||
+      "yi".equals(language);
   }
 
-  /**
-   * Adds an RLM before the first strong LTR character on each line only while
-   * the active keyboard language is Persian or Arabic.
-   */
   private void normalizeDirectionMarks (@Nullable Editable editable) {
     if (editable == null || isNormalizingDirectionMarks) {
       return;
@@ -1848,11 +1851,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
       }
 
       if (insertPositions.isEmpty()) {
-        android.util.Log.d("AutoRLM", "decision: no RLM inserted (no matching LTR-then-RTL line)");
         return;
       }
 
-      android.util.Log.d("AutoRLM", "decision: inserting RLM; count=" + insertPositions.size());
       for (int i = insertPositions.size() - 1; i >= 0; i--) {
         int position = insertPositions.get(i);
         editable.insert(position, "\u200F");
@@ -1865,20 +1866,15 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
 
   private void removeAutoDirectionMarks (Editable editable) {
     AutoDirectionMarkSpan[] spans = editable.getSpans(0, editable.length(), AutoDirectionMarkSpan.class);
-    int removedCount = 0;
-    for (AutoDirectionMarkSpan span : spans) {
+    // Remove from the end so earlier deletions cannot shift later span offsets.
+    for (int i = spans.length - 1; i >= 0; i--) {
+      AutoDirectionMarkSpan span = spans[i];
       int start = editable.getSpanStart(span);
       int end = editable.getSpanEnd(span);
       editable.removeSpan(span);
       if (start >= 0 && end == start + 1 && end <= editable.length() && editable.charAt(start) == '\u200F') {
         editable.delete(start, end);
-        removedCount++;
       }
-    }
-    if (removedCount > 0) {
-      android.util.Log.d("AutoRLM", "keyboard is LTR; removed auto-inserted RLM count=" + removedCount);
-    } else {
-      android.util.Log.d("AutoRLM", "keyboard is LTR; no auto-inserted RLM to remove");
     }
   }
 
