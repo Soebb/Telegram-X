@@ -190,6 +190,10 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
   }
 
   private SelectionChangeListener selectionChangeListener;
+
+  // Identifies only direction marks inserted automatically by this InputView.
+  private static final class AutoDirectionMarkSpan { }
+
   private boolean isNormalizingDirectionMarks;
   private boolean actionModeVisibility = true;
   private ActionMode currentActionMode;
@@ -1782,74 +1786,99 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
    * the active keyboard language is Persian or Arabic.
    */
   private void normalizeDirectionMarks (@Nullable Editable editable) {
-    if (editable == null || isNormalizingDirectionMarks || editable.length() == 0) {
-      android.util.Log.d("AutoRLM", "normalize skipped: editable unavailable, empty, or already normalizing");
-      return;
-    }
-    if (!isRtlKeyboardActive()) {
-      android.util.Log.d("AutoRLM", "normalize skipped: keyboard subtype is not Persian/Arabic");
+    if (editable == null || isNormalizingDirectionMarks) {
       return;
     }
 
-    final int length = editable.length();
-    final ArrayList<Integer> insertPositions = new ArrayList<>();
-    int lineStart = 0;
-    while (lineStart < length) {
-      int lineEnd = lineStart;
-      while (lineEnd < length && editable.charAt(lineEnd) != '\n' && editable.charAt(lineEnd) != '\r') {
-        lineEnd++;
-      }
-
-      boolean hasDirectionMark = false;
-      int firstLtrOffset = -1;
-      boolean hasRtlAfterLtr = false;
-      for (int i = lineStart; i < lineEnd;) {
-        int codePoint = Character.codePointAt(editable, i);
-        byte directionality = Character.getDirectionality(codePoint);
-        if (codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C) {
-          if (firstLtrOffset < 0) {
-            hasDirectionMark = true;
-          }
-        } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
-          if (firstLtrOffset < 0) {
-            firstLtrOffset = i;
-          }
-        } else if (directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
-          directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
-          if (firstLtrOffset >= 0) {
-            hasRtlAfterLtr = true;
-            break;
-          } else {
-            // The line already starts with RTL text; no prefix is needed.
-            break;
-          }
-        }
-        i += Character.charCount(codePoint);
-      }
-
-      if (firstLtrOffset >= 0 && hasRtlAfterLtr && !hasDirectionMark) {
-        insertPositions.add(firstLtrOffset);
-      }
-
-      lineStart = lineEnd + 1;
-      if (lineEnd < length && editable.charAt(lineEnd) == '\r' && lineStart < length && editable.charAt(lineStart) == '\n') {
-        lineStart++;
-      }
-    }
-
-    if (insertPositions.isEmpty()) {
-      android.util.Log.d("AutoRLM", "decision: no RLM inserted (no matching LTR-then-RTL line)");
-      return;
-    }
-
-    android.util.Log.d("AutoRLM", "decision: inserting RLM; count=" + insertPositions.size());
     isNormalizingDirectionMarks = true;
     try {
+      if (!isRtlKeyboardActive()) {
+        removeAutoDirectionMarks(editable);
+        return;
+      }
+
+      final int length = editable.length();
+      if (length == 0) {
+        return;
+      }
+
+      final ArrayList<Integer> insertPositions = new ArrayList<>();
+      int lineStart = 0;
+      while (lineStart < length) {
+        int lineEnd = lineStart;
+        while (lineEnd < length && editable.charAt(lineEnd) != '\n' && editable.charAt(lineEnd) != '\r') {
+          lineEnd++;
+        }
+
+        boolean hasDirectionMark = false;
+        int firstLtrOffset = -1;
+        boolean hasRtlAfterLtr = false;
+        for (int i = lineStart; i < lineEnd;) {
+          int codePoint = Character.codePointAt(editable, i);
+          byte directionality = Character.getDirectionality(codePoint);
+          if (codePoint == 0x200E || codePoint == 0x200F || codePoint == 0x061C) {
+            if (firstLtrOffset < 0) {
+              hasDirectionMark = true;
+            }
+          } else if (directionality == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+            if (firstLtrOffset < 0) {
+              firstLtrOffset = i;
+            }
+          } else if (directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+            directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+            if (firstLtrOffset >= 0) {
+              hasRtlAfterLtr = true;
+              break;
+            } else {
+              // The line already starts with RTL text; no prefix is needed.
+              break;
+            }
+          }
+          i += Character.charCount(codePoint);
+        }
+
+        if (firstLtrOffset >= 0 && hasRtlAfterLtr && !hasDirectionMark) {
+          insertPositions.add(firstLtrOffset);
+        }
+
+        lineStart = lineEnd + 1;
+        if (lineEnd < length && editable.charAt(lineEnd) == '\r' && lineStart < length && editable.charAt(lineStart) == '\n') {
+          lineStart++;
+        }
+      }
+
+      if (insertPositions.isEmpty()) {
+        android.util.Log.d("AutoRLM", "decision: no RLM inserted (no matching LTR-then-RTL line)");
+        return;
+      }
+
+      android.util.Log.d("AutoRLM", "decision: inserting RLM; count=" + insertPositions.size());
       for (int i = insertPositions.size() - 1; i >= 0; i--) {
-        editable.insert(insertPositions.get(i), "\u200F");
+        int position = insertPositions.get(i);
+        editable.insert(position, "\u200F");
+        editable.setSpan(new AutoDirectionMarkSpan(), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
       }
     } finally {
       isNormalizingDirectionMarks = false;
+    }
+  }
+
+  private void removeAutoDirectionMarks (Editable editable) {
+    AutoDirectionMarkSpan[] spans = editable.getSpans(0, editable.length(), AutoDirectionMarkSpan.class);
+    int removedCount = 0;
+    for (AutoDirectionMarkSpan span : spans) {
+      int start = editable.getSpanStart(span);
+      int end = editable.getSpanEnd(span);
+      editable.removeSpan(span);
+      if (start >= 0 && end == start + 1 && end <= editable.length() && editable.charAt(start) == '\u200F') {
+        editable.delete(start, end);
+        removedCount++;
+      }
+    }
+    if (removedCount > 0) {
+      android.util.Log.d("AutoRLM", "keyboard is LTR; removed auto-inserted RLM count=" + removedCount);
+    } else {
+      android.util.Log.d("AutoRLM", "keyboard is LTR; no auto-inserted RLM to remove");
     }
   }
 
