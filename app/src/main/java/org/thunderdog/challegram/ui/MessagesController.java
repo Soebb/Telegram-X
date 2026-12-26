@@ -2035,7 +2035,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
     } else if (viewId == R.id.btn_viewScheduled) {
       viewScheduledMessages(false);
     } else if (viewId == R.id.msg_bottomReply) {
-      if (reply != null) {
+      if (pendingForwardPreview != null) {
+        showForwardComposerOptions();
+      } else if (reply != null) {
         highlightMessage(reply.toMessageId());
       }
     } else if (viewId == R.id.btn_mute) {
@@ -2150,6 +2152,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private void send (TdApi.MessageSendOptions sendOptions, boolean applyMarkdown) {
     if (isEditingMessage()) {
       saveMessage(applyMarkdown);
+    } else if (pendingForwardPreview != null) {
+      sendForwardPreview(sendOptions);
     } else if (hasAttachedFiles()) {
       if (isSendingText) {
         return;
@@ -2705,7 +2709,280 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  /** A pending forward; no message is sent until the user confirms. */
+  public static final class ForwardPreview {
+    final TdApi.Message[] messages;
+    final boolean hideAuthor, removeCaption, canCopy;
+    final TdApi.MessageSendOptions options;
+
+    public ForwardPreview (TdApi.Message[] messages, boolean hideAuthor, boolean removeCaption, TdApi.MessageSendOptions options, boolean canCopy) {
+      this.messages = messages.clone();
+      this.hideAuthor = hideAuthor;
+      this.removeCaption = removeCaption;
+      this.options = options;
+      this.canCopy = canCopy;
+    }
+  }
+
+  private static TdApi.InputMessageContent forwardWithCaption (TdApi.Message message, TdApi.FormattedText caption) {
+    TdApi.MessageContent content = message.content;
+    if (content instanceof TdApi.MessagePhoto) {
+      TdApi.MessagePhoto p = (TdApi.MessagePhoto) content;
+      if (p.photo == null || p.photo.sizes == null || p.photo.sizes.length == 0) return null;
+      TdApi.PhotoSize size = p.photo.sizes[p.photo.sizes.length - 1];
+      return new TdApi.InputMessagePhoto(new TdApi.InputPhoto(new TdApi.InputFileId(size.photo.id),
+        null, null, null, size.width, size.height), caption, p.showCaptionAboveMedia, null, p.hasSpoiler);
+    }
+    if (content instanceof TdApi.MessageVideo) {
+      TdApi.MessageVideo p = (TdApi.MessageVideo) content;
+      TdApi.Video v = p.video;
+      return new TdApi.InputMessageVideo(new TdApi.InputVideo(new TdApi.InputFileId(v.video.id),
+        null, null, 0, null, v.duration, v.width, v.height, v.supportsStreaming),
+        caption, p.showCaptionAboveMedia, null, p.hasSpoiler);
+    }
+    if (content instanceof TdApi.MessageAudio) {
+      TdApi.Audio a = ((TdApi.MessageAudio) content).audio;
+      return new TdApi.InputMessageAudio(new TdApi.InputAudio(new TdApi.InputFileId(a.audio.id),
+        null, a.duration, a.title, a.performer), caption);
+    }
+    if (content instanceof TdApi.MessageDocument) {
+      TdApi.Document d = ((TdApi.MessageDocument) content).document;
+      return new TdApi.InputMessageDocument(new TdApi.InputDocument(new TdApi.InputFileId(d.document.id), null, false), caption);
+    }
+    if (content instanceof TdApi.MessageAnimation) {
+      TdApi.MessageAnimation p = (TdApi.MessageAnimation) content;
+      TdApi.Animation a = p.animation;
+      return new TdApi.InputMessageAnimation(new TdApi.InputAnimation(new TdApi.InputFileId(a.animation.id),
+        null, null, a.duration, a.width, a.height), caption, p.showCaptionAboveMedia, p.hasSpoiler);
+    }
+    return null;
+  }
+
+  private ForwardPreview pendingForwardPreview;
+  private TdApi.MessageProperties forwardPreviewProperties;
+  private TdApi.FormattedText[] forwardCaptions;
+  private TdApi.FormattedText forwardSavedDraft;
+  private int forwardCaptionIndex = -1;
+  private boolean forwardCaptionInInput, forwardHideAuthor, forwardRemoveCaptions, forwardCaptionEdited;
+
+  private void showForwardPreview (ForwardPreview preview) {
+    if (chat == null || !hasSendBasicMessagePermission() || showForumTopicRestriction(null)) return;
+    for (TdApi.Message message : preview.messages) {
+      if (tdlib.getRestrictionText(chat, message) != null) return;
+    }
+    if (preview.messages.length == 0) return;
+    pendingForwardPreview = preview;
+    forwardPreviewProperties = null;
+    forwardHideAuthor = preview.hideAuthor;
+    forwardRemoveCaptions = preview.removeCaption;
+    forwardCaptionEdited = false;
+    forwardCaptionInInput = false;
+    forwardCaptionIndex = -1;
+    forwardSavedDraft = null;
+    forwardCaptions = new TdApi.FormattedText[preview.messages.length];
+    for (int i = 0; i < preview.messages.length; i++) {
+      forwardCaptions[i] = Td.textOrCaption(preview.messages[i].content);
+    }
+    TdApi.Message first = preview.messages[0];
+    tdlib.getMessageProperties(first, properties -> runOnUiThreadOptional(() -> {
+      if (pendingForwardPreview == preview && forwardCaptionIndex <= 0 && properties != null) {
+        forwardPreviewProperties = properties;
+        updateReplyBarVisibility(true);
+      }
+    }));
+    if (preview.canCopy && inputView != null && !hasAttachedFiles()) {
+      forwardSavedDraft = inputView.getOutputText(false);
+      for (int i = 0; i < preview.messages.length; i++) {
+        if (forwardWithCaption(preview.messages[i], forwardCaptions[i]) != null) {
+          selectForwardCaption(i);
+          break;
+        }
+      }
+    }
+    updateReplyBarVisibility(true);
+    checkSendButton(true);
+  }
+
+  // One editable caption per album; standalone messages retain their own caption.
+  private boolean sameForwardAlbum (int a, int b) {
+    if (a == b) return true;
+    long id = pendingForwardPreview.messages[a].mediaAlbumId;
+    return id != 0 && id == pendingForwardPreview.messages[b].mediaAlbumId;
+  }
+
+  private int forwardCaptionOwner (int index) {
+    int first = index;
+    for (int i = 0; i < forwardCaptions.length; i++) {
+      if (sameForwardAlbum(index, i)) {
+        first = Math.min(first, i);
+        if (!Td.isEmpty(forwardCaptions[i])) return i;
+      }
+    }
+    return first;
+  }
+
+  private void saveForwardCaption () {
+    if (!forwardCaptionInInput || inputView == null || forwardCaptionIndex < 0) return;
+    if (forwardRemoveCaptions) return;
+    TdApi.FormattedText value = inputView.getOutputText(true);
+    TdApi.FormattedText original = Td.textOrCaption(pendingForwardPreview.messages[forwardCaptionIndex].content);
+    String oldText = original != null ? original.text : "";
+    String newText = value != null ? value.text : "";
+    if (!oldText.equals(newText)) {
+      // An edited album has one caption, not one caption per item.
+      for (int i = 0; i < forwardCaptions.length; i++) {
+        if (sameForwardAlbum(forwardCaptionIndex, i)) forwardCaptions[i] = null;
+      }
+      forwardCaptions[forwardCaptionIndex] = value;
+      forwardHideAuthor = true; // Edited captions require sending a copy.
+    } else {
+      forwardCaptions[forwardCaptionIndex] = original;
+    }
+  }
+
+  private void selectForwardCaption (int requestedIndex) {
+    if (pendingForwardPreview == null || inputView == null) return;
+    if (!forwardRemoveCaptions) saveForwardCaption();
+    final int index = forwardCaptionOwner(requestedIndex);
+    forwardCaptionIndex = index;
+    forwardCaptionInInput = true;
+    ForwardPreview preview = pendingForwardPreview;
+    TdApi.Message selected = preview.messages[index];
+    forwardPreviewProperties = null;
+    tdlib.getMessageProperties(selected, properties -> runOnUiThreadOptional(() -> {
+      if (pendingForwardPreview == preview && forwardCaptionIndex == index && properties != null) {
+        forwardPreviewProperties = properties;
+        updateReplyBarVisibility(true);
+      }
+    }));
+    TdApi.FormattedText caption = forwardRemoveCaptions ? null : forwardCaptions[index];
+    inputView.setInput(Td.isEmpty(caption) ? "" : TD.toCharSequence(caption), true, false);
+    updateReplyBarVisibility(true);
+  }
+
+  private void showForwardComposerOptions () {
+    ForwardPreview preview = pendingForwardPreview;
+    if (preview == null) return;
+    java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+    java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+    if (preview.canCopy) {
+      labels.add((forwardHideAuthor ? "✓ " : "") + Lang.getString(R.string.SendAsCopy));
+      actions.add(() -> {
+        if (forwardHideAuthor) {
+          for (int i = 0; i < preview.messages.length; i++) {
+            TdApi.FormattedText original = Td.textOrCaption(preview.messages[i].content);
+            String oldText = original != null ? original.text : "";
+            String newText = forwardCaptions[i] != null ? forwardCaptions[i].text : "";
+            if (!oldText.equals(newText)) {
+              UI.showToast("Edited captions require sending as a copy", Toast.LENGTH_SHORT);
+              return;
+            }
+          }
+        }
+        forwardHideAuthor = !forwardHideAuthor;
+        updateReplyBarVisibility(true);
+      });
+      labels.add((forwardRemoveCaptions ? "✓ " : "") + Lang.getString(R.string.RemoveCaptions));
+      actions.add(() -> {
+        saveForwardCaption();
+        forwardRemoveCaptions = !forwardRemoveCaptions;
+        if (forwardCaptionInInput) {
+          TdApi.FormattedText caption = forwardRemoveCaptions ? null : forwardCaptions[forwardCaptionIndex];
+          inputView.setInput(Td.isEmpty(caption) ? "" : TD.toCharSequence(caption), true, false);
+        }
+      });
+      if (forwardCaptionInInput) {
+        for (int i = 0; i < preview.messages.length; i++) {
+          final int index = i;
+          if (forwardWithCaption(preview.messages[i], forwardCaptions[i]) == null || forwardCaptionOwner(i) != i) continue;
+          labels.add((i == forwardCaptionIndex ? "✓ " : "") + Lang.getString(R.string.Caption) + " " + (i + 1));
+          actions.add(() -> {
+            if (forwardRemoveCaptions) {
+              forwardRemoveCaptions = false;
+              forwardCaptionInInput = false;
+            }
+            selectForwardCaption(index);
+          });
+        }
+      }
+    }
+    if (labels.isEmpty()) return;
+    new AlertDialog.Builder(context())
+      .setTitle(Lang.getString(R.string.MediaHapticForward))
+      .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+        if (pendingForwardPreview == preview) actions.get(which).run();
+      })
+      .setNegativeButton(Lang.getString(R.string.Cancel), null)
+      .show();
+  }
+
+  private void restoreForwardDraft () {
+    if (forwardCaptionInInput && inputView != null) {
+      inputView.setInput(Td.isEmpty(forwardSavedDraft) ? "" : TD.toCharSequence(forwardSavedDraft), true, false);
+    }
+    forwardSavedDraft = null;
+  }
+
+  private void clearForwardPreview () {
+    pendingForwardPreview = null;
+    forwardPreviewProperties = null;
+    forwardCaptions = null;
+    forwardCaptionIndex = -1;
+    forwardCaptionInInput = false;
+    updateReplyBarVisibility(true);
+    checkSendButton(true);
+  }
+
+  private void sendForwardPreview (TdApi.MessageSendOptions options) {
+    ForwardPreview preview = pendingForwardPreview;
+    if (preview == null || chat == null || !hasSendBasicMessagePermission() || showForumTopicRestriction(null)) return;
+    for (TdApi.Message message : preview.messages) {
+      if (tdlib.getRestrictionText(chat, message) != null) return;
+    }
+    if (options == null) options = preview.options;
+    saveForwardCaption();
+    TdApi.MessageTopic topic = getMessageTopicId(getCurrentReplyId());
+    boolean changed = false;
+    for (int i = 0; i < preview.messages.length; i++) {
+      TdApi.FormattedText original = Td.textOrCaption(preview.messages[i].content);
+      String oldText = original != null ? original.text : "";
+      String newText = forwardCaptions[i] != null ? forwardCaptions[i].text : "";
+      if (!oldText.equals(newText)) changed = true;
+    }
+    java.util.ArrayList<TdApi.Function<?>> functions = new java.util.ArrayList<>();
+    if (changed) {
+      java.util.ArrayList<TdApi.InputMessageContent> batch = new java.util.ArrayList<>();
+      long albumId = 0;
+      for (int i = 0; i < preview.messages.length; i++) {
+        if (forwardWithCaption(preview.messages[i], forwardCaptions[i]) == null) {
+          UI.showToast("Cannot edit captions in this mixed selection", Toast.LENGTH_SHORT);
+          return;
+        }
+      }
+      for (int i = 0; i < preview.messages.length; i++) {
+        TdApi.Message message = preview.messages[i];
+        long nextAlbum = message.mediaAlbumId;
+        if (!batch.isEmpty() && (nextAlbum == 0 || nextAlbum != albumId)) {
+          functions.addAll(TD.toFunctions(chat.id, topic, null, options, batch.toArray(new TdApi.InputMessageContent[0]), batch.size() > 1));
+          batch.clear();
+        }
+        batch.add(forwardWithCaption(message, forwardRemoveCaptions ? null : forwardCaptions[i]));
+        albumId = nextAlbum;
+      }
+      if (!batch.isEmpty()) functions.addAll(TD.toFunctions(chat.id, topic, null, options, batch.toArray(new TdApi.InputMessageContent[0]), batch.size() > 1));
+    } else if (!TD.forwardMessages(chat.id, topic, preview.messages, forwardHideAuthor, forwardRemoveCaptions, options, functions)) {
+      return;
+    }
+    for (TdApi.Function<?> function : functions) tdlib.sendQueue().send(function, tdlib.messageHandler());
+    restoreForwardDraft();
+    clearForwardPreview();
+  }
+
   public void shareItem (Object item) {
+    if (item instanceof ForwardPreview) {
+      showForwardPreview((ForwardPreview) item);
+      return;
+    }
     if (item instanceof InlineResultButton) {
       if (!hasSendBasicMessagePermission()) {
         return;
@@ -6655,7 +6932,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
     boolean shouldBeVisible = true;
-    if (showingLinkPreview()) {
+    if (pendingForwardPreview != null && forwardPreviewProperties != null) {
+      replyBarView.setReplyTo(new MessageWithProperties(pendingForwardPreview.messages[forwardCaptionIndex >= 0 ? forwardCaptionIndex : 0], forwardPreviewProperties), null);
+    } else if (showingLinkPreview()) {
       replyBarView.showWebPage(findTargetContext(), findTargetContext().findSelectedUrlIndex());
     } else if (isEditingMessage()) {
       replyBarView.setEditingMessage(new MessageWithProperties(editContext.message, editContext.messageProperties), editContext.localPickedFile);
@@ -6677,6 +6956,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       closeLinkPreview();
     } else if (isEditingMessage()) {
       closeEdit(false);
+    } else if (pendingForwardPreview != null) {
+      restoreForwardDraft();
+      clearForwardPreview();
     } else {
       closeReply(true, true);
     }
@@ -6783,6 +7065,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   @Override
   public void onMessageHighlightRequested (ReplyBarView view, TdApi.Message message, @Nullable TdApi.InputTextQuote quote) {
+    if (pendingForwardPreview != null) {
+      showForwardComposerOptions();
+      return;
+    }
     if (message.chatId == getChatId()) {
       highlightMessage(new MessageId(message.chatId, message.id));
     } else {
@@ -9856,12 +10142,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
   // Send text
 
   public void updateSendButton (CharSequence message, boolean animated) {
-    sendButton.setIsActive(message.length() > 0 || isEditingCaption());
+    sendButton.setIsActive(message.length() > 0 || isEditingCaption() || pendingForwardPreview != null);
     checkSendButton(animated);
   }
 
   private void checkSendButton (boolean animated) {
-    setSendVisible(inputView.getText().length() > 0 || isEditingMessage() || hasAttachedFiles(), animated && getParentOrSelf().isAttachedToNavigationController());
+    setSendVisible(inputView.getText().length() > 0 || isEditingMessage() || hasAttachedFiles() || pendingForwardPreview != null, animated && getParentOrSelf().isAttachedToNavigationController());
   }
 
   private void displaySendButton () {
