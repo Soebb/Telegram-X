@@ -8,6 +8,10 @@
 - Existing input text is saved and restored when the preview ends. Caption editing is not enabled when attachments are already present.
 - Multi-destination, comment and secret-chat routes remain unchanged.
 
+## Telegram-X compatibility
+- Use the existing executeSendMessageFunctions pipeline for sending; no dependency on TopicsGram-X sendQueue or forum restriction helper.
+- Existing basic send permission and per-message restriction checks remain in place.
+
 ## Verification still required
 - Build and test on Android before merging.
 - Test album caption selection, formatting, grouping, copy attribution, cancellation and draft restoration.
