@@ -81,6 +81,7 @@ import org.thunderdog.challegram.telegram.ChatListListener;
 import org.thunderdog.challegram.telegram.RightId;
 import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.telegram.Tdlib;
+import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.telegram.TdlibChatList;
 import org.thunderdog.challegram.telegram.TdlibChatListSlice;
 import org.thunderdog.challegram.telegram.TdlibFilesManager;
@@ -3518,6 +3519,23 @@ public class ShareController extends TelegramViewController<ShareController.Args
         default:
           return;
       }
+    }
+
+    // Preview a single destination before sending. Keep multi-destination and
+    // comment/secret-chat routes on the existing path.
+    if (mode == MODE_MESSAGES && selectedChats.size() == 1 &&
+        !args.disallowReply && !hasComment && !ChatId.isSecret(selectedChatIds.get(0))) {
+      long destination = selectedChats.valueAt(0).getAnyId();
+      boolean canCopy = true;
+      for (TdApi.MessageProperties properties : messageProperties) {
+        canCopy &= properties.canBeCopied;
+      }
+      MessagesController.ForwardPreview preview = new MessagesController.ForwardPreview(
+        args.messages, needHideAuthor, needRemoveCaptions, cloudSendOptions, canCopy);
+      onSent();
+      tdlib.ui().openChat(this, destination, new TdlibUi.ChatOpenParameters().shareItem(preview));
+      popupLayout.hideWindow(true);
+      return;
     }
 
     if (functions.size() == 1) {
