@@ -2973,7 +2973,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
     } else if (!TD.forwardMessages(chat.id, topic, preview.messages, forwardHideAuthor, forwardRemoveCaptions, options, functions)) {
       return;
     }
-    executeSendMessageFunctions(functions, new ArrayList<>(), options != null && options.schedulingState != null, success -> {});
+    final List<TdApi.Message> sentMessages = new ArrayList<>(functions.size());
+    manager.setSentMessages(sentMessages);
+    executeSendMessageFunctions(functions, sentMessages, options != null && options.schedulingState != null, success -> {
+      if (!isDestroyed()) {
+        manager.setSentMessages(null);
+      }
+    });
     restoreForwardDraft();
     clearForwardPreview();
   }
