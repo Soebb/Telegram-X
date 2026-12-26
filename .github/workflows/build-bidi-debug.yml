@@ -4,6 +4,8 @@ name: Build Telegram X BiDi Debug APK
 on:
   push:
     branches: [New]
+  pull_request:
+    branches: [New]
   workflow_dispatch:
 
 concurrency:
