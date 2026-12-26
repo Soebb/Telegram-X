@@ -10,10 +10,11 @@
 
 ## Telegram-X compatibility
 - Use the existing executeSendMessageFunctions pipeline for sending; no dependency on TopicsGram-X sendQueue or forum restriction helper.
+- Forward preview now registers pending messages with the chat manager during sending, following the normal send path, to reduce duplicate local display from send results and update events. Clear tracking after completion. This is a proposed fix pending device verification; album grouping and caption logic are unchanged.
 - Existing basic send permission and per-message restriction checks remain in place.
 
 ## Verification still required
-- Build and test on Android before merging.
+- Build and test on Android before merging. Check that editing and sending an album shows each item once immediately and after reopening the chat.
 - Test album caption selection, formatting, grouping, copy attribution, cancellation and draft restoration.
 - Test protected content, permission changes, topic changes, scheduling and recoverable errors.
 
