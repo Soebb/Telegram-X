@@ -2716,7 +2716,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
     final TdApi.MessageSendOptions options;
 
     public ForwardPreview (TdApi.Message[] messages, boolean hideAuthor, boolean removeCaption, TdApi.MessageSendOptions options, boolean canCopy) {
-      this.messages = messages.clone();
+      // A selected album may contain the same message more than once.
+      // Keep the first occurrence, in the original order.
+      java.util.LinkedHashMap<String, TdApi.Message> unique = new java.util.LinkedHashMap<>();
+      for (TdApi.Message message : messages) {
+        if (message != null) unique.putIfAbsent(message.chatId + ":" + message.id, message);
+      }
+      this.messages = unique.values().toArray(new TdApi.Message[0]);
       this.hideAuthor = hideAuthor;
       this.removeCaption = removeCaption;
       this.options = options;
