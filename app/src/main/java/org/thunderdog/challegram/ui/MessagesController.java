@@ -2766,7 +2766,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private boolean forwardCaptionInInput, forwardHideAuthor, forwardRemoveCaptions, forwardCaptionEdited;
 
   private void showForwardPreview (ForwardPreview preview) {
-    if (chat == null || !hasSendBasicMessagePermission() || showForumTopicRestriction(null)) return;
+    if (chat == null || !hasSendBasicMessagePermission()) return;
     for (TdApi.Message message : preview.messages) {
       if (tdlib.getRestrictionText(chat, message) != null) return;
     }
@@ -2935,7 +2935,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private void sendForwardPreview (TdApi.MessageSendOptions options) {
     ForwardPreview preview = pendingForwardPreview;
-    if (preview == null || chat == null || !hasSendBasicMessagePermission() || showForumTopicRestriction(null)) return;
+    if (preview == null || chat == null || !hasSendBasicMessagePermission()) return;
     for (TdApi.Message message : preview.messages) {
       if (tdlib.getRestrictionText(chat, message) != null) return;
     }
@@ -2973,7 +2973,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     } else if (!TD.forwardMessages(chat.id, topic, preview.messages, forwardHideAuthor, forwardRemoveCaptions, options, functions)) {
       return;
     }
-    for (TdApi.Function<?> function : functions) tdlib.sendQueue().send(function, tdlib.messageHandler());
+    executeSendMessageFunctions(functions, new ArrayList<>(), options != null && options.schedulingState != null, success -> {});
     restoreForwardDraft();
     clearForwardPreview();
   }
