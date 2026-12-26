@@ -12,6 +12,9 @@
 - Use the existing executeSendMessageFunctions pipeline for sending; no dependency on TopicsGram-X sendQueue or forum restriction helper.
 - Existing basic send permission and per-message restriction checks remain in place.
 
+## Album duplicate guard
+- Deduplicate preview source messages by chat ID and message ID, preserving order. This prevents repeated source entries from being sent as extra album items.
+
 ## Verification still required
 - Build and test on Android before merging.
 - Test album caption selection, formatting, grouping, copy attribution, cancellation and draft restoration.
